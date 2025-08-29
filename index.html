@@ -1,0 +1,272 @@
+<!DOCTYPE html><html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>COVID‑19 Tracker Dashboard – Live Stats</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://unpkg.com"/>
+  <style>
+    :root{
+      --bg:#0b1220;--panel:#0f172a;--muted:#1f2937;--border:#22304a;--text:#e5e7eb;--sub:#9aa3b2;--accent:#60a5fa;--accent2:#a78bfa;--ok:#10b981;--warn:#f59e0b;--err:#ef4444
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial,"Apple Color Emoji","Segoe UI Emoji";background:linear-gradient(180deg,#0b1220,#0b1220 60%,#0a0f1c);color:var(--text)}
+    a{color:#93c5fd;text-decoration:none}
+    .wrap{max-width:1200px;margin:24px auto;padding:0 16px}
+    .hdr{display:flex;align-items:center;gap:12px}
+    .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 10px 30px rgba(96,165,250,.25)}
+    h1{font-size:22px;margin:0}
+    .sub{font-size:12px;color:var(--sub)}.controls{margin-top:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select, input, button{
+  background:#0b1220;border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:12px;font-size:14px
+}
+button.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;color:#fff}
+.badge{border:1px solid var(--border);background:#0b1220;padding:8px 10px;border-radius:12px;color:var(--sub)}
+
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+@media (max-width:1000px){.grid{grid-template-columns:1fr}}
+
+.card{background:rgba(15,23,42,.75);backdrop-filter:blur(6px);border:1px solid var(--border);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{font-size:14px;margin:0;padding:10px 14px;border-bottom:1px solid var(--border);color:#cbd5e1}
+.card .body{padding:12px}
+
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.kpi{border:1px solid var(--border);border-radius:14px;padding:12px;background:#0b1220}
+.kpi .lbl{color:var(--sub);font-size:12px}
+.kpi .val{font-size:20px;font-weight:700;margin-top:6px}
+.kpi .delta{font-size:12px;margin-top:2px}
+
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px;border-bottom:1px solid var(--border);text-align:left;font-size:13px}
+th{color:#cbd5e1}
+tbody tr:hover{background:rgba(148,163,184,.06)}
+
+.status{display:flex;align-items:center;gap:8px;color:var(--sub);font-size:12px;margin-top:12px}
+.dot{width:8px;height:8px;border-radius:50%}
+.ok{background:var(--ok)}.warn{background:var(--warn)}.err{background:var(--err)}
+
+canvas{width:100%!important;height:340px!important}
+
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <div class="logo">🦠</div>
+      <div>
+        <h1>COVID‑19 Tracker – Live Stats</h1>
+        <div class="sub">Data from <a href="https://disease.sh/docs" target="_blank" rel="noreferrer">disease.sh</a> (multi‑source). Updated frequently.</div>
+      </div>
+    </div><div class="controls">
+  <label class="badge">🌎 Scope
+    <select id="scopeSel">
+      <option value="global">Global</option>
+      <option value="country">By Country</option>
+    </select>
+  </label>
+  <select id="countrySel" style="display:none;min-width:220px"></select>
+  <input id="search" placeholder="Search country…" style="display:none;min-width:220px"/>
+  <button id="refreshBtn" class="primary">⟳ Refresh</button>
+  <span class="badge" id="statusBadge">Status: Ready</span>
+</div>
+
+<div class="card" style="margin-top:12px">
+  <h2 id="panelTitle">Global Overview</h2>
+  <div class="body">
+    <div class="kpis" id="kpis">
+      <div class="kpi"><div class="lbl">Total Cases</div><div class="val" id="cases">-</div><div class="delta" id="todayCases">+‑</div></div>
+      <div class="kpi"><div class="lbl">Total Deaths</div><div class="val" id="deaths">-</div><div class="delta" id="todayDeaths">+‑</div></div>
+      <div class="kpi"><div class="lbl">Recovered</div><div class="val" id="recovered">-</div><div class="delta" id="todayRecovered">+‑</div></div>
+      <div class="kpi"><div class="lbl">Active</div><div class="val" id="active">-</div><div class="delta" id="critical">Critical: -</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2 id="chartTitle">Daily New Cases & Deaths (last 180 days)</h2>
+    <div class="body"><canvas id="trendChart"></canvas></div>
+    <div class="status"><div class="dot ok" id="chartDot"></div><span id="chartStatus">Ready</span></div>
+  </div>
+  <div class="card">
+    <h2>Top Countries (New cases today)</h2>
+    <div class="body" style="overflow:auto">
+      <table>
+        <thead><tr><th>#</th><th>Country</th><th>New</th><th>Total</th><th>Deaths</th></tr></thead>
+        <tbody id="topBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="status"><div class="dot ok" id="netDot"></div><span id="netStatus">Network OK</span></div>
+
+  </div>  <!-- Chart.js -->  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>  <script>
+    const API = {
+      global: 'https://disease.sh/v3/covid-19/all',
+      countries: 'https://disease.sh/v3/covid-19/countries?allowNull=true',
+      histAll: 'https://disease.sh/v3/covid-19/historical/all?lastdays=180',
+      histCountry: (c) => `https://disease.sh/v3/covid-19/historical/${encodeURIComponent(c)}?lastdays=180`,
+    };
+
+    const el = (id)=>document.getElementById(id);
+    const fmt = (n)=> (n===null||n===undefined) ? '-' : n.toLocaleString();
+
+    const scopeSel = el('scopeSel');
+    const countrySel = el('countrySel');
+    const search = el('search');
+    const statusBadge = el('statusBadge');
+
+    let chart; let countriesCache = [];
+
+    function setStatus(txt){ statusBadge.textContent = 'Status: ' + txt; }
+    function setNet(ok){ el('netDot').className = 'dot ' + (ok?'ok':'err'); el('netStatus').textContent = ok? 'Network OK' : 'Network error'; }
+
+    async function fetchJSON(url){
+      try{
+        const res = await fetch(url, {headers:{'Accept':'application/json'}});
+        if(!res.ok) throw new Error(res.status + ' ' + res.statusText);
+        setNet(true);
+        return await res.json();
+      }catch(e){ setNet(false); throw e }
+    }
+
+    async function loadGlobal(){
+      setStatus('Loading global data…');
+      const [sum, hist, list] = await Promise.all([
+        fetchJSON(API.global),
+        fetchJSON(API.histAll),
+        fetchJSON(API.countries)
+      ]);
+      fillSummary(sum, 'Global Overview');
+      countriesCache = list;
+      fillTop(list);
+      drawChartFromHist(hist.timeline ? hist.timeline : hist, 'Global');
+      fillCountrySelect(list);
+      setStatus('Ready');
+    }
+
+    function fillSummary(d, title){
+      el('panelTitle').textContent = title;
+      el('cases').textContent = fmt(d.cases);
+      el('todayCases').textContent = `+${fmt(d.todayCases)} today`;
+      el('deaths').textContent = fmt(d.deaths);
+      el('todayDeaths').textContent = `+${fmt(d.todayDeaths)} today`;
+      el('recovered').textContent = fmt(d.recovered);
+      el('todayRecovered').textContent = `+${fmt(d.todayRecovered)} today`;
+      el('active').textContent = fmt(d.active);
+      el('critical').textContent = `Critical: ${fmt(d.critical)}`;
+    }
+
+    function fillTop(list){
+      const body = el('topBody');
+      body.innerHTML = '';
+      list
+        .slice()
+        .sort((a,b)=> (b.todayCases||0) - (a.todayCases||0))
+        .slice(0,12)
+        .forEach((c,i)=>{
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${i+1}</td><td>${c.country}</td><td>${fmt(c.todayCases)}</td><td>${fmt(c.cases)}</td><td>${fmt(c.deaths)}</td>`;
+          tr.style.cursor='pointer';
+          tr.onclick = ()=>{ scopeSel.value='country'; toggleScope(); countrySel.value=c.country; onCountryChange(); };
+          body.appendChild(tr);
+        });
+    }
+
+    function fillCountrySelect(list){
+      countrySel.innerHTML = list
+        .slice()
+        .sort((a,b)=> a.country.localeCompare(b.country))
+        .map(c=>`<option value="${c.country}">${c.country}</option>`) // uses common name
+        .join('');
+    }
+
+    function dailyFromCumulative(series){
+      const dates = Object.keys(series);
+      const daily = [];
+      for(let i=1;i<dates.length;i++){
+        const today = series[dates[i]]||0;
+        const prev = series[dates[i-1]]||0;
+        daily.push(Math.max(0, today - prev));
+      }
+      return {labels: dates.slice(1), values: daily};
+    }
+
+    function drawChartFromHist(hist, label){
+      const cases = dailyFromCumulative(hist.cases);
+      const deaths = dailyFromCumulative(hist.deaths);
+      const ctx = document.getElementById('trendChart').getContext('2d');
+      el('chartTitle').textContent = `Daily New Cases & Deaths – ${label}`;
+      el('chartDot').className = 'dot warn'; el('chartStatus').textContent = 'Rendering…';
+      if(chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type:'line',
+        data:{
+          labels: cases.labels,
+          datasets:[
+            {label:'New Cases', data: cases.values, borderWidth:2, tension:.2},
+            {label:'New Deaths', data: deaths.values, borderWidth:2, tension:.2}
+          ]
+        },
+        options:{
+          responsive:true,
+          interaction:{mode:'index',intersect:false},
+          stacked:false,
+          plugins:{legend:{labels:{color:'#cbd5e1'}}},
+          scales:{
+            x:{ticks:{color:'#9aa3b2'}},
+            y:{ticks:{color:'#9aa3b2'}, beginAtZero:true}
+          }
+        }
+      });
+      el('chartDot').className = 'dot ok'; el('chartStatus').textContent = 'Ready';
+    }
+
+    async function onCountryChange(){
+      const c = countrySel.value;
+      setStatus('Loading ' + c + '…');
+      const [sum, hist] = await Promise.all([
+        // find country summary from cache for speed; fallback to API
+        (async()=>{
+          const fromCache = countriesCache.find(x=>x.country===c);
+          if(fromCache) return fromCache; 
+          return fetchJSON('https://disease.sh/v3/covid-19/countries/'+encodeURIComponent(c)+'?strict=true&allowNull=true');
+        })(),
+        fetchJSON(API.histCountry(c))
+      ]);
+      fillSummary(sum, c + ' Overview');
+      drawChartFromHist(hist.timeline ? hist.timeline : hist, c);
+      setStatus('Ready');
+    }
+
+    function toggleScope(){
+      const isCountry = scopeSel.value==='country';
+      countrySel.style.display = isCountry? 'inline-block' : 'none';
+      search.style.display = isCountry? 'inline-block' : 'none';
+      if(!isCountry){ loadGlobal(); }
+    }
+
+    // simple client-side filter for country select
+    search.addEventListener('input', ()=>{
+      const q = search.value.toLowerCase();
+      const opts = Array.from(countrySel.options);
+      const match = opts.find(o=>o.text.toLowerCase().includes(q));
+      if(match) countrySel.value = match.value;
+    });
+
+    scopeSel.addEventListener('change', toggleScope);
+    countrySel.addEventListener('change', onCountryChange);
+    el('refreshBtn').addEventListener('click', ()=>{
+      if(scopeSel.value==='country') onCountryChange(); else loadGlobal();
+    });
+
+    // init
+    loadGlobal().catch(err=>{
+      console.error(err);
+      setStatus('Failed: '+ (err&&err.message||err));
+    });
+  </script></body>
+</html>
